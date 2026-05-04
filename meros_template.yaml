@@ -1,0 +1,171 @@
+# ============================================================================
+# MEROS — Multi-state Ensemble Refinement for Occupancy Statistics
+# Configuration File
+# ============================================================================
+#
+# Generate a fresh template:  python meros.py --template > my_config.yaml
+# Run the pipeline:           python meros.py my_config.yaml
+#
+# Lines starting with '#' are comments. Edit values to match your system.
+# ============================================================================
+
+# ---------------------------------------------------------------------------
+# RUN MODES — enable / disable each processing step
+# ---------------------------------------------------------------------------
+run:
+  generate: true    # Generate  — create modified PDB files with random occupancy / ADP
+  refine: true      # Refine   — run reciprocal-space refinement on all modified PDBs
+  analyze: true     # Analyze  — extract results, compute statistics, create plots
+
+# ---------------------------------------------------------------------------
+# INPUT FILES — single-dataset mode
+# ---------------------------------------------------------------------------
+# For batch processing of multiple datasets, see the "datasets" section below
+# and leave "input" empty or omit it.
+input:
+  pdb: "model.pdb"                 # Starting PDB model
+  mtz: "data.mtz"                  # Reflection data (MTZ format)
+  phenix_params: null              # Optional: phenix.refine parameter file (.params)
+                                   #   To create a .params file from a previous refinement:
+                                   #     phenix.refine --diff_params previous_refinement.def
+                                   #   Save the output, remove input/output lines, and
+                                   #   ensure ligand restraint (.cif) paths are correct.
+                                   #   NOTE: parameter syntax changed in phenix ≥ 1.21.1.
+
+# ---------------------------------------------------------------------------
+# MULTI-DATASET MODE — process multiple structures in one run
+# ---------------------------------------------------------------------------
+# Provide a list of datasets. Each entry needs a working directory plus
+# a PDB and MTZ file. MEROS runs the full pipeline in each directory.
+# Works with both local and SLURM compute modes. In SLURM mode, MEROS
+# submits and waits for each dataset's refinement array before moving on.
+# When this section is present and non-empty, "input" above is ignored.
+#
+# datasets:
+#   - directory: "/path/to/dataset_1"
+#     pdb: "model.pdb"              # filename inside the directory
+#     mtz: "data.mtz"
+#     phenix_params: null            # optional, per-dataset override
+#     title: "Dataset 1"            # optional, per-dataset plot title
+#   - directory: "/path/to/dataset_2"
+#     pdb: "model.pdb"
+#     mtz: "data.mtz"
+
+# ---------------------------------------------------------------------------
+# OUTPUT SETTINGS
+# ---------------------------------------------------------------------------
+output:
+  directory: "."                   # Working directory for all output #in multi-dataset mode, each given dataset directory will be used for output instead
+  prefix: "meros"                  # File-name prefix for all outputs
+  modified_pdbs_dir: "modified_pdbs"
+  refinement_dir: "refinement_results"
+  overwrite: false                 # If true, overwrite existing output files
+
+# ---------------------------------------------------------------------------
+# RESIDUE GROUPS — define multi-state ligand / residue groups
+# ---------------------------------------------------------------------------
+# Each group is assigned randomised occupancy and B-factor values.
+#
+# Residue format:
+#   "CHAIN:RESNUM"            Use any/first alternate conformer found
+#   "CHAIN:RESNUM:ALTLOC"     Use only the specified alternate conformer
+#
+# Examples:
+#   "A:301"       → residue 301 in chain A, first altloc (or blank)
+#   "A:301:A"     → residue 301 in chain A, altloc A only
+#   "A:301:B"     → residue 301 in chain A, altloc B only
+#
+# If a residue has alternate conformers (e.g. A and B) and no altloc is
+# specified, MEROS uses blank-altloc atoms or, if none exist, the first
+# conformer encountered in the file (typically "A").
+#
+# Colors: HEX codes (colour-blind friendly palette recommended)
+#
+# IMPORTANT: Use exactly the same group definitions across all scripts
+# and datasets so that legends, CSVs, and plots are consistent.
+#
+# Occupancy values are NOT constrained to sum to 1 across groups.
+# Each group is randomised independently.
+groups:
+  Michaelis_Menten:
+    residues:
+      - "A:301"
+    color: "#0072B2"               # blue
+  Acyl_enzyme:
+    residues:
+      - "A:302"
+    color: "#60D4B4"               # teal
+  Product:
+    residues:
+      - "A:303"
+    color: "#FF61B4"               # pink
+  Native:
+    residues:
+      - "S:162"
+      - "S:163"
+      - "S:164"
+      - "S:165"
+      - "S:167"
+      - "S:168"
+      - "S:171"
+      - "S:173"
+      - "S:174"
+      - "S:176"
+      - "S:177"
+      - "S:180"
+      - "S:181"
+      - "B:1"
+    color: "#FFB000"               # orange
+
+# ---------------------------------------------------------------------------
+# GENERATION PARAMETERS
+# ---------------------------------------------------------------------------
+generation:
+  n_replicates: 500                # Number of modified PDB files to generate
+  occupancy_range: [0.01, 0.99]    # Random occupancy range [min, max]
+  bfactor_range: [10, 50]          # Random B-factor range [min, max] (integers)
+
+# ---------------------------------------------------------------------------
+# REFINEMENT SETTINGS
+# ---------------------------------------------------------------------------
+refinement:
+  engine: "phenix"                 # Refinement engine (currently: phenix)
+  nice_level: 10                   # Process priority (nice -n VALUE); 0 = normal; ignored in SLURM mode
+  save_logs: true                  # Save stdout.log and stderr.log per refinement
+
+# ---------------------------------------------------------------------------
+# COMPUTE — local execution or SLURM cluster
+# ---------------------------------------------------------------------------
+compute:
+  mode: "local"                    # "local" or "slurm"
+  n_parallel: 20                   # Local mode: max concurrent refinement jobs
+  slurm:
+    partition: "batch"             # SLURM partition name
+    cpus_per_task: 4               # CPUs per refinement job
+    memory: "8G"                   # Memory per job
+    time: "02:00:00"               # Wall-time limit per job (HH:MM:SS)
+    array_batch_size: 20           # Max simultaneous SLURM array tasks
+    modules: []                    # Modules to load (e.g. ["phenix/1.21.1"])
+    conda_env: null                # Conda environment to activate
+    extra_commands: []             # Extra shell commands before refinement
+
+# ---------------------------------------------------------------------------
+# PLOT SETTINGS
+# ---------------------------------------------------------------------------
+plots:
+  title: null                        # Title / label used in all plot titles.
+                                     #   If null, the output directory name is used.
+                                     #   Examples: "CTX-M-14 apo", "PIP soak 3 h"
+  dpi: 300
+  format: "png"                    # Output figure format: png, pdf, svg
+  individual_group_histograms: true  # Create per-group histogram files
+  scatter:
+    occupancy_range: [-0.03, 1.03] # x-axis limits [-0.03, 1.03], or "auto"
+    bfactor_range: [15, 125]       # y-axis limits [15, 125], or "auto"
+  histograms:
+    occupancy_bins: 100            # Number of bins for occupancy histograms
+    bfactor_bins: 100              # Number of bins for B-factor histograms
+  show_legend: true                # Show legend inside each plot (true/false)
+                                   #   Set to false for clean publication figures
+
+
